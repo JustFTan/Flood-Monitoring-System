@@ -2,56 +2,46 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AlertsPanel from "@/components/AlertsPanel";
-import DevicePanel from "@/components/DevicePanel";
 import LevelChart from "@/components/LevelChart";
 import SettingsPanel from "@/components/SettingsPanel";
-import StatCards from "@/components/StatCards";
-import StatusHero from "@/components/StatusHero";
-import TankGauge from "@/components/TankGauge";
+import StatusCard from "@/components/StatusCard";
 import { apiBase } from "@/lib/api";
+import { fmtEta, fmtNum } from "@/lib/format";
 import { useFloodData } from "@/lib/useFloodData";
 import { STATUS_META, type Alert } from "@/lib/types";
 
 export default function Dashboard() {
   const [now, setNow] = useState(() => Date.now());
-  const [showPred, setShowPred] = useState(true);
-  const [soundOn, setSoundOn] = useState(false);
-  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [notifOn, setNotifOn] = useState(false);
   const [toasts, setToasts] = useState<Alert[]>([]);
   const audioRef = useRef<AudioContext | null>(null);
-  const soundRef = useRef(soundOn);
-  soundRef.current = soundOn;
+  const notifRef = useRef(notifOn);
+  notifRef.current = notifOn;
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
-    setNotifPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
     return () => clearInterval(t);
   }, []);
 
-  const beep = useCallback((urgent: boolean) => {
+  const beep = useCallback(() => {
     const ctx = audioRef.current;
     if (!ctx) return;
-    const times = urgent ? 3 : 1;
-    for (let i = 0; i < times; i++) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = urgent ? 880 : 660;
-      o.connect(g).connect(ctx.destination);
-      const t0 = ctx.currentTime + i * 0.35;
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25);
-      o.start(t0);
-      o.stop(t0 + 0.3);
-    }
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = 880;
+    o.connect(g).connect(ctx.destination);
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.4);
+    o.start();
+    o.stop(ctx.currentTime + 0.45);
   }, []);
 
   const handleAlert = useCallback((a: Alert) => {
-    setToasts((t) => [a, ...t].slice(0, 4));
+    setToasts((t) => [a, ...t].slice(0, 3));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== a.id)), 8000);
-
-    const urgent = a.type === "STATUS" && (a.status === "SIAGA" || a.status === "AWAS");
-    if (soundRef.current) beep(urgent);
+    if (!notifRef.current) return;
+    beep();
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
       new Notification(`Flood Monitor – ${a.status ?? a.type}`, { body: a.message, tag: `alert-${a.id}` });
     }
@@ -59,91 +49,100 @@ export default function Dashboard() {
 
   const d = useFloodData(handleAlert);
 
-  const enableNotif = async () => {
-    if (typeof Notification === "undefined") return;
-    setNotifPerm(await Notification.requestPermission());
-  };
-  const toggleSound = () => {
+  // satu tombol: aktifkan suara + notifikasi browser sekaligus
+  const toggleNotif = async () => {
+    if (notifOn) return setNotifOn(false);
     if (!audioRef.current) audioRef.current = new AudioContext();
-    audioRef.current.resume();
-    setSoundOn((s) => !s);
+    await audioRef.current.resume();
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+    setNotifOn(true);
   };
 
-  const status = d.latest?.status ?? "NORMAL";
+  const latest = d.latest;
+  const status = latest?.status ?? "NORMAL";
+  const online = !!d.status?.online;
+
   useEffect(() => {
-    document.title = d.latest ? `${status} · ${d.latest.level_cm.toFixed(1)} cm – Flood Monitor` : "Flood Monitor";
-  }, [d.latest, status]);
+    document.title = latest ? `${status} · ${latest.level_cm.toFixed(1)} cm – Flood Monitor` : "Flood Monitor";
+  }, [latest, status]);
+
+  const rate = latest?.rate_cm_min ?? null;
 
   return (
     <main className="wrap" style={{ ["--status" as string]: STATUS_META[status].color }}>
       <header className="top">
-        <div className="brand">
-          <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden>
-            <path d="M12 2.5c3.5 4.6 6.5 8.2 6.5 11.6A6.5 6.5 0 0 1 5.5 14.1C5.5 10.7 8.5 7.1 12 2.5z" fill="#38bdf8" />
-            <path d="M3 20c2 0 2-1.2 4.5-1.2S9.5 20 12 20s2.5-1.2 4.5-1.2S19 20 21 20" stroke="#e6edf7" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-          </svg>
-          <div>
-            <h1>Flood Early Warning System</h1>
-            <p>Monitoring ketinggian air · ESP32 + HC-SR04</p>
-          </div>
+        <div>
+          <h1>Monitoring Banjir</h1>
+          <p>Ketinggian air real-time · ESP32 + HC-SR04</p>
         </div>
-
         <div className="top-actions">
           {d.status && d.status.devices.length > 1 && (
             <select value={d.deviceId} onChange={(e) => d.setDeviceId(e.target.value)}>
               {d.status.devices.map((x) => <option key={x.device_id} value={x.device_id}>{x.device_id}</option>)}
             </select>
           )}
-          <button className={`btn ghost ${soundOn ? "active" : ""}`} onClick={toggleSound}>
-            {soundOn ? "🔔 Suara aktif" : "🔕 Suara mati"}
+          <button className="btn" onClick={toggleNotif}>
+            {notifOn ? "🔔 Notifikasi aktif" : "🔕 Aktifkan notifikasi"}
           </button>
-          {notifPerm !== "granted" && notifPerm !== "unsupported" && (
-            <button className="btn ghost" onClick={enableNotif}>Aktifkan notifikasi browser</button>
-          )}
-          <span className={`live ${d.connected ? "on" : "off"}`}><span className="dot" />{d.connected ? "Real-time" : "Terputus"}</span>
-          <span className="clock">{new Date(now).toLocaleTimeString("id-ID")}</span>
+          <span className={`conn ${d.connected ? "on" : ""}`}>
+            <span className="dot" />{d.connected ? "Terhubung" : "Terputus"}
+          </span>
         </div>
       </header>
 
       {d.error && (
-        <div className="banner-err">
+        <div className="error">
           {d.error}.{" "}
           {apiBase() ? (
             <>Pastikan backend berjalan di <code>{apiBase()}</code>.</>
           ) : (
-            <>
-              Isi environment variable <code>NEXT_PUBLIC_API_URL</code> (URL backend) di project frontend
-              Vercel, lalu <b>Redeploy</b>.
-            </>
+            <>Isi <code>NEXT_PUBLIC_API_URL</code> di project frontend Vercel, lalu Redeploy.</>
           )}
         </div>
       )}
 
-      <StatusHero latest={d.latest} settings={d.settings} online={!!d.status?.online} now={now} />
-      <StatCards latest={d.latest} settings={d.settings} />
+      <StatusCard latest={latest} settings={d.settings} online={online} now={now} />
 
-      <section className="grid-main">
-        <LevelChart readings={d.readings} settings={d.settings} rangeMin={d.rangeMin}
-                    setRangeMin={d.setRangeMin} showPred={showPred} setShowPred={setShowPred} />
-        <TankGauge latest={d.latest} settings={d.settings} />
+      <section className="stats">
+        <div className="stat">
+          <div className="stat-label">Laju kenaikan</div>
+          <div className="stat-value">
+            {rate !== null && rate > 0 ? "+" : ""}{fmtNum(rate, 2)}<small>cm/menit</small>
+          </div>
+          <div className="stat-sub">
+            {rate === null ? "—" : rate > 0.1 ? "Air naik" : rate < -0.1 ? "Air turun" : "Stabil"}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="stat-label">Prediksi 15 menit</div>
+          <div className="stat-value">{fmtNum(latest?.pred_15_cm)}<small>cm</small></div>
+          <div className="stat-sub">Menuju AWAS: {fmtEta(latest?.eta_awas_min)}</div>
+        </div>
+        <div className="stat">
+          <div className="stat-label">Perangkat</div>
+          <div className="stat-value" style={{ color: online ? "var(--normal)" : "var(--awas)" }}>
+            {online ? "Online" : "Offline"}
+          </div>
+          <div className="stat-sub">{d.deviceId || "—"}{latest?.rssi != null ? ` · sinyal ${latest.rssi} dBm` : ""}</div>
+        </div>
       </section>
 
-      <section className="grid-bottom">
-        <AlertsPanel alerts={d.alerts} onAck={d.ack} onAckAll={d.ackAll} />
-        <DevicePanel status={d.status} latest={d.latest} deviceId={d.deviceId} now={now} />
-        <SettingsPanel settings={d.settings} onSave={d.saveSettings} />
-      </section>
+      <LevelChart readings={d.readings} settings={d.settings} rangeMin={d.rangeMin} setRangeMin={d.setRangeMin} />
 
-      <footer className="foot">
-        Data disimpan di SQLite · Prediksi: regresi linear berbobot · Deteksi anomali: jangkauan sensor &amp; lonjakan terhadap median
-      </footer>
+      <AlertsPanel alerts={d.alerts} onAckAll={d.ackAll} />
+
+      <SettingsPanel settings={d.settings} onSave={d.saveSettings} />
+
+      <footer className="foot">Flood Early Warning System · IoT Cerdas</footer>
 
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className="toast"
-               style={{ ["--c" as string]: t.status ? STATUS_META[t.status].color : "#c084fc" }}>
+               style={{ ["--c" as string]: t.status ? STATUS_META[t.status].color : "var(--muted)" }}>
             <b>{t.type === "STATUS" ? t.status : t.type === "ANOMALY" ? "ANOMALI" : "OFFLINE"}</b>
-            <span>{t.message}</span>
+            {t.message}
           </div>
         ))}
       </div>
