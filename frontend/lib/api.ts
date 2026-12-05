@@ -1,17 +1,33 @@
 import type { Alert, Reading, Settings, StatusResponse } from "./types";
 
-/** Alamat backend: dari env NEXT_PUBLIC_API_URL (wajib di Vercel), atau host yang sama di port 8000 (lokal). */
+/** URL backend dari env NEXT_PUBLIC_API_URL (ditanam saat build). Wajib diisi saat deploy ke Vercel. */
+export const API_URL_FROM_ENV = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+
+/** true jika dashboard dibuka dari localhost / IP jaringan lokal (mode development). */
+function isLocalHost(h: string): boolean {
+  return (
+    h === "localhost" || h === "127.0.0.1" || h.endsWith(".local") ||
+    /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(h)
+  );
+}
+
+/**
+ * Alamat backend:
+ *  1. NEXT_PUBLIC_API_URL jika diisi (produksi / Vercel).
+ *  2. Lokal saja: host yang sama di port 8000 (backend uvicorn di laptop yang sama).
+ *  3. Selain itu: kosong -> dashboard menampilkan pesan bahwa env belum diisi.
+ */
 export function apiBase(): string {
-  const env = process.env.NEXT_PUBLIC_API_URL;
-  if (env) return env.replace(/\/$/, "");
-  if (typeof window !== "undefined") {
-    return `${window.location.protocol}//${window.location.hostname}:8000`;
-  }
-  return "http://localhost:8000";
+  if (API_URL_FROM_ENV) return API_URL_FROM_ENV;
+  if (typeof window === "undefined") return "http://localhost:8000";
+  const h = window.location.hostname;
+  return isLocalHost(h) ? `${window.location.protocol}//${h}:8000` : "";
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiBase() + path, {
+  const base = apiBase();
+  if (!base) throw new Error("NEXT_PUBLIC_API_URL belum diisi");
+  const res = await fetch(base + path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
     cache: "no-store",

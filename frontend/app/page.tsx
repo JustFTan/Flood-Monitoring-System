@@ -107,7 +107,15 @@ export default function Dashboard() {
 
       {d.error && (
         <div className="banner-err">
-          {d.error}. Pastikan backend berjalan di <code>{apiBase()}</code>.
+          {d.error}.{" "}
+          {apiBase() ? (
+            <>Pastikan backend berjalan di <code>{apiBase()}</code>.</>
+          ) : (
+            <>
+              Isi environment variable <code>NEXT_PUBLIC_API_URL</code> (URL backend) di project frontend
+              Vercel, lalu <b>Redeploy</b>.
+            </>
+          )}
         </div>
       )}
 
