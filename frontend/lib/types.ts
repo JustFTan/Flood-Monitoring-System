@@ -88,4 +88,9 @@ export const STATUS_META: Record<Status, { label: string; color: string; advice:
   },
 };
 
+/** Warna penanda alert: status -> warna status; anomali -> ungu; offline -> abu-abu. */
+export const alertColor = (a: Pick<Alert, "type" | "status">) =>
+  a.type === "STATUS" && a.status ? STATUS_META[a.status].color
+    : a.type === "ANOMALY" ? "#9333ea" : "var(--muted)";
+
 export const STATUS_ORDER: Status[] = ["NORMAL", "WASPADA", "SIAGA", "AWAS"];

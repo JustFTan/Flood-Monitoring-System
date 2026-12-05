@@ -12,11 +12,11 @@ export default function StatusCard({
     <section className="card hero">
       <div className="hero-row">
         <div>
-          <div className="hero-label">Status saat ini</div>
+          <div className="hero-label">Klasifikasi status risiko banjir</div>
           <div className="hero-status">{latest ? STATUS_META[status].label : "—"}</div>
         </div>
         <div>
-          <div className="hero-label" style={{ textAlign: "right" }}>Ketinggian air</div>
+          <div className="hero-label" style={{ textAlign: "right" }}>Ketinggian air (sensor)</div>
           <div className="hero-level">{latest ? latest.level_cm.toFixed(1) : "—"}<small>cm</small></div>
         </div>
       </div>

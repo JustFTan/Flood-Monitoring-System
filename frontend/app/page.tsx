@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import AiPanel from "@/components/AiPanel";
 import AlertsPanel from "@/components/AlertsPanel";
 import LevelChart from "@/components/LevelChart";
 import SettingsPanel from "@/components/SettingsPanel";
 import StatusCard from "@/components/StatusCard";
-import { apiBase } from "@/lib/api";
-import { fmtEta, fmtNum } from "@/lib/format";
+import { api, apiBase } from "@/lib/api";
+import { fmtAgo, fmtNum } from "@/lib/format";
 import { useFloodData } from "@/lib/useFloodData";
-import { STATUS_META, type Alert } from "@/lib/types";
+import { STATUS_META, alertColor, type Alert } from "@/lib/types";
 
 export default function Dashboard() {
   const [now, setNow] = useState(() => Date.now());
@@ -68,7 +69,13 @@ export default function Dashboard() {
     document.title = latest ? `${status} · ${latest.level_cm.toFixed(1)} cm – Flood Monitor` : "Flood Monitor";
   }, [latest, status]);
 
-  const rate = latest?.rate_cm_min ?? null;
+  // pembacaan valid terakhir (anomali tidak dipakai untuk laju & prediksi)
+  const valid = latest && !latest.anomaly
+    ? latest
+    : [...d.readings].reverse().find((r) => !r.anomaly) ?? null;
+  const rate = valid?.rate_cm_min ?? null;
+  const stats = d.status?.stats_24h;
+  const totalStored = d.status?.devices.reduce((n, x) => n + x.total, 0) ?? 0;
 
   return (
     <main className="wrap" style={{ ["--status" as string]: STATUS_META[status].color }}>
@@ -107,7 +114,7 @@ export default function Dashboard() {
 
       <section className="stats">
         <div className="stat">
-          <div className="stat-label">Laju kenaikan</div>
+          <div className="stat-label">Laju kenaikan air</div>
           <div className="stat-value">
             {rate !== null && rate > 0 ? "+" : ""}{fmtNum(rate, 2)}<small>cm/menit</small>
           </div>
@@ -116,22 +123,30 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="stat">
-          <div className="stat-label">Prediksi 15 menit</div>
-          <div className="stat-value">{fmtNum(latest?.pred_15_cm)}<small>cm</small></div>
-          <div className="stat-sub">Menuju AWAS: {fmtEta(latest?.eta_awas_min)}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Perangkat</div>
+          <div className="stat-label">Pengiriman data real-time</div>
           <div className="stat-value" style={{ color: online ? "var(--normal)" : "var(--awas)" }}>
             {online ? "Online" : "Offline"}
           </div>
-          <div className="stat-sub">{d.deviceId || "—"}{latest?.rssi != null ? ` · sinyal ${latest.rssi} dBm` : ""}</div>
+          <div className="stat-sub">
+            {d.deviceId || "—"}{latest ? ` · data terakhir ${fmtAgo(latest.ts, now)}` : ""}
+            {latest?.rssi != null ? ` · WiFi ${latest.rssi} dBm` : ""}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="stat-label">Data historis tersimpan</div>
+          <div className="stat-value">{totalStored.toLocaleString("id-ID")}<small>pembacaan</small></div>
+          <div className="stat-sub">
+            24 jam: min {fmtNum(stats?.min_level)} · maks {fmtNum(stats?.max_level)} cm ·{" "}
+            <a className="link" href={api.exportUrl(24, d.deviceId || undefined)}>Unduh CSV</a>
+          </div>
         </div>
       </section>
 
+      <AiPanel valid={valid} latest={latest} settings={d.settings} anomalies24h={stats?.anomalies ?? 0} />
+
       <LevelChart readings={d.readings} settings={d.settings} rangeMin={d.rangeMin} setRangeMin={d.setRangeMin} />
 
-      <AlertsPanel alerts={d.alerts} onAckAll={d.ackAll} />
+      <AlertsPanel alerts={d.alerts} onAckAll={d.ackAll} telegram={!!d.status?.telegram} browserOn={notifOn} />
 
       <SettingsPanel settings={d.settings} onSave={d.saveSettings} />
 
@@ -140,7 +155,7 @@ export default function Dashboard() {
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className="toast"
-               style={{ ["--c" as string]: t.status ? STATUS_META[t.status].color : "var(--muted)" }}>
+               style={{ ["--c" as string]: alertColor(t) }}>
             <b>{t.type === "STATUS" ? t.status : t.type === "ANOMALY" ? "ANOMALI" : "OFFLINE"}</b>
             {t.message}
           </div>

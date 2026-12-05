@@ -168,10 +168,20 @@ details.card[open] summary::after { content: "▴"; }
 }
 .toast b { display: block; color: var(--c); font-size: 13px; }
 
+.hint { font-size: 12px; color: var(--muted); }
+.ai-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.ai-value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+.ai-value small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+a.link { text-decoration: none; }
+a.link:hover { text-decoration: underline; }
+
 .foot { text-align: center; color: var(--muted); font-size: 12px; }
 
 @media (max-width: 640px) {
   .stats { grid-template-columns: 1fr; }
+  .ai-grid { grid-template-columns: 1fr 1fr; }
   .settings { grid-template-columns: 1fr; }
   .hero-level { text-align: left; }
 }
