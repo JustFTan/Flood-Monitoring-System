@@ -13,8 +13,8 @@ function classifyLevel(level: number | null, s: Settings): Status | null {
 export default function AiPanel({
   valid, latest, settings, anomalies24h,
 }: {
-  valid: Reading | null;        // pembacaan valid terakhir (sumber prediksi)
-  latest: Reading | null;       // pembacaan terakhir (bisa anomali)
+  valid: Reading | null;   // pembacaan valid terakhir (sumber prediksi)
+  latest: Reading | null;  // pembacaan terakhir (bisa anomali)
   settings: Settings | null;
   anomalies24h: number;
 }) {
@@ -22,40 +22,43 @@ export default function AiPanel({
   const conf = valid?.confidence;
   const lastIsAnomaly = !!latest?.anomaly;
   const noPred = valid?.pred_15_cm == null;
-  const waiting = "menunggu data cukup (min. 5 titik)";
+
+  const rows: { label: string; value: React.ReactNode; color?: string }[] = [
+    { label: "Prediksi 15 menit", value: noPred ? "—" : `${fmtNum(valid?.pred_15_cm)} cm` },
+    { label: "Prediksi 30 menit", value: noPred ? "—" : `${fmtNum(valid?.pred_30_cm)} cm` },
+    { label: "Prediksi risiko (30 mnt)", value: risk ?? "—", color: risk ? STATUS_META[risk].color : undefined },
+    { label: "Estimasi menuju AWAS", value: noPred ? "—" : valid?.eta_awas_min == null ? "Tidak naik" : fmtEta(valid.eta_awas_min) },
+    { label: "Keyakinan model (R²)", value: conf == null ? "—" : `${Math.round(conf * 100)}%` },
+    {
+      label: "Deteksi anomali sensor",
+      value: lastIsAnomaly ? "Anomali" : "Normal",
+      color: lastIsAnomaly ? "var(--awas)" : "var(--normal)",
+    },
+  ];
 
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Analisis AI</h2>
-        <span className="hint">Regresi linear berbobot · keyakinan {conf == null ? "—" : `${Math.round(conf * 100)}%`}</span>
-      </div>
-      <div className="ai-grid">
         <div>
-          <div className="stat-label">Prediksi ketinggian</div>
-          <div className="ai-value">{fmtNum(valid?.pred_15_cm)} <small>cm</small></div>
-          <div className="stat-sub">{noPred ? waiting : `15 menit · 30 menit: ${fmtNum(valid?.pred_30_cm)} cm`}</div>
-        </div>
-        <div>
-          <div className="stat-label">Prediksi risiko (30 menit)</div>
-          <div className="ai-value" style={{ color: risk ? STATUS_META[risk].color : undefined }}>{risk ?? "—"}</div>
-          <div className="stat-sub">{noPred ? waiting : "berdasarkan prediksi ketinggian"}</div>
-        </div>
-        <div>
-          <div className="stat-label">Estimasi menuju AWAS</div>
-          <div className="ai-value">{fmtEta(valid?.eta_awas_min)}</div>
-          <div className="stat-sub">{noPred ? waiting : valid?.eta_awas_min == null ? "air tidak sedang naik" : "jika laju tetap"}</div>
-        </div>
-        <div>
-          <div className="stat-label">Deteksi anomali sensor</div>
-          <div className="ai-value" style={{ color: lastIsAnomaly ? "var(--awas)" : "var(--normal)" }}>
-            {lastIsAnomaly ? "Anomali" : "Normal"}
-          </div>
-          <div className="stat-sub">
-            {lastIsAnomaly ? latest?.anomaly_note : `${anomalies24h} anomali dalam 24 jam`}
-          </div>
+          <h2>Analisis AI</h2>
+          <p className="sub">Regresi linear berbobot, data {settings?.rate_window_min ?? 5} menit terakhir</p>
         </div>
       </div>
+      <dl className="kv">
+        {rows.map((r) => (
+          <div key={r.label}>
+            <dt>{r.label}</dt>
+            <dd style={{ color: r.color }}>{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="note">
+        {lastIsAnomaly
+          ? `Pembacaan terakhir diabaikan: ${latest?.anomaly_note}`
+          : noPred
+            ? "Menunggu data cukup (minimal 5 pembacaan) untuk prediksi."
+            : `${anomalies24h} pembacaan anomali terdeteksi dalam 24 jam.`}
+      </p>
     </section>
   );
 }

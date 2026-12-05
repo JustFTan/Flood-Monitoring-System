@@ -1,17 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import AiPanel from "@/components/AiPanel";
-import AlertsPanel from "@/components/AlertsPanel";
-import LevelChart from "@/components/LevelChart";
-import SettingsPanel from "@/components/SettingsPanel";
-import StatusCard from "@/components/StatusCard";
-import { api, apiBase } from "@/lib/api";
-import { fmtAgo, fmtNum } from "@/lib/format";
+import DashboardView from "@/components/DashboardView";
+import HistoryView from "@/components/HistoryView";
+import SettingsView from "@/components/SettingsPanel";
+import { apiBase } from "@/lib/api";
 import { useFloodData } from "@/lib/useFloodData";
 import { STATUS_META, alertColor, type Alert } from "@/lib/types";
 
-export default function Dashboard() {
+const TABS = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "riwayat", label: "Riwayat Data" },
+  { id: "pengaturan", label: "Pengaturan" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+export default function Page() {
+  const [tab, setTabState] = useState<Tab>("dashboard");
   const [now, setNow] = useState(() => Date.now());
   const [notifOn, setNotifOn] = useState(false);
   const [toasts, setToasts] = useState<Alert[]>([]);
@@ -19,10 +24,23 @@ export default function Dashboard() {
   const notifRef = useRef(notifOn);
   notifRef.current = notifOn;
 
+  // tab disimpan di URL (#riwayat) supaya bisa di-refresh / dibagikan
   useEffect(() => {
+    const fromHash = () => {
+      const h = window.location.hash.slice(1) as Tab;
+      if (TABS.some((t) => t.id === h)) setTabState(h);
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
     const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    return () => { window.removeEventListener("hashchange", fromHash); clearInterval(t); };
   }, []);
+
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    history.replaceState(null, "", t === "dashboard" ? window.location.pathname : `#${t}`);
+    window.scrollTo({ top: 0 });
+  };
 
   const beep = useCallback(() => {
     const ctx = audioRef.current;
@@ -61,106 +79,81 @@ export default function Dashboard() {
     setNotifOn(true);
   };
 
-  const latest = d.latest;
-  const status = latest?.status ?? "NORMAL";
-  const online = !!d.status?.online;
+  const status = d.latest?.status ?? "NORMAL";
+  const unread = d.alerts.filter((a) => !a.acknowledged).length;
 
   useEffect(() => {
-    document.title = latest ? `${status} · ${latest.level_cm.toFixed(1)} cm – Flood Monitor` : "Flood Monitor";
-  }, [latest, status]);
-
-  // pembacaan valid terakhir (anomali tidak dipakai untuk laju & prediksi)
-  const valid = latest && !latest.anomaly
-    ? latest
-    : [...d.readings].reverse().find((r) => !r.anomaly) ?? null;
-  const rate = valid?.rate_cm_min ?? null;
-  const stats = d.status?.stats_24h;
-  const totalStored = d.status?.devices.reduce((n, x) => n + x.total, 0) ?? 0;
+    document.title = d.latest ? `${status} · ${d.latest.level_cm.toFixed(1)} cm – Flood Monitor` : "Flood Monitor";
+  }, [d.latest, status]);
 
   return (
-    <main className="wrap" style={{ ["--status" as string]: STATUS_META[status].color }}>
-      <header className="top">
-        <div>
-          <h1>Monitoring Banjir</h1>
-          <p>Ketinggian air real-time · ESP32 + HC-SR04</p>
+    <div style={{ ["--status" as string]: STATUS_META[status].color }}>
+      <header className="appbar">
+        <div className="appbar-inner">
+          <div className="brand">
+            <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden>
+              <rect width="24" height="24" rx="7" fill="#2563eb" />
+              <path d="M12 5c2.4 3.1 4.4 5.5 4.4 7.8a4.4 4.4 0 0 1-8.8 0C7.6 10.5 9.6 8.1 12 5z" fill="#fff" />
+            </svg>
+            <div>
+              <div className="brand-title">Flood Monitor</div>
+              <div className="brand-sub">Sistem Peringatan Dini Banjir</div>
+            </div>
+          </div>
+
+          <div className="appbar-actions">
+            {d.status && d.status.devices.length > 1 && (
+              <select value={d.deviceId} onChange={(e) => d.setDeviceId(e.target.value)} aria-label="Perangkat">
+                {d.status.devices.map((x) => <option key={x.device_id} value={x.device_id}>{x.device_id}</option>)}
+              </select>
+            )}
+            <button className={`btn ${notifOn ? "active" : ""}`} onClick={toggleNotif}
+                    title="Suara + notifikasi browser">
+              {notifOn ? "🔔 Notifikasi aktif" : "🔕 Notifikasi mati"}
+            </button>
+            <span className={`conn ${d.connected ? "on" : ""}`}>
+              <span className="dot" />{d.connected ? "Live" : "Terputus"}
+            </span>
+          </div>
         </div>
-        <div className="top-actions">
-          {d.status && d.status.devices.length > 1 && (
-            <select value={d.deviceId} onChange={(e) => d.setDeviceId(e.target.value)}>
-              {d.status.devices.map((x) => <option key={x.device_id} value={x.device_id}>{x.device_id}</option>)}
-            </select>
-          )}
-          <button className="btn" onClick={toggleNotif}>
-            {notifOn ? "🔔 Notifikasi aktif" : "🔕 Aktifkan notifikasi"}
-          </button>
-          <span className={`conn ${d.connected ? "on" : ""}`}>
-            <span className="dot" />{d.connected ? "Terhubung" : "Terputus"}
-          </span>
-        </div>
+
+        <nav className="tabs">
+          {TABS.map((t) => (
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+              {t.label}
+              {t.id === "riwayat" && unread > 0 && <span className="badge">{unread}</span>}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      {d.error && (
-        <div className="error">
-          {d.error}.{" "}
-          {apiBase() ? (
-            <>Pastikan backend berjalan di <code>{apiBase()}</code>.</>
-          ) : (
-            <>Isi <code>NEXT_PUBLIC_API_URL</code> di project frontend Vercel, lalu Redeploy.</>
-          )}
-        </div>
-      )}
-
-      <StatusCard latest={latest} settings={d.settings} online={online} now={now} />
-
-      <section className="stats">
-        <div className="stat">
-          <div className="stat-label">Laju kenaikan air</div>
-          <div className="stat-value">
-            {rate !== null && rate > 0 ? "+" : ""}{fmtNum(rate, 2)}<small>cm/menit</small>
+      <main className="wrap">
+        {d.error && (
+          <div className="error">
+            {d.error}.{" "}
+            {apiBase() ? (
+              <>Pastikan backend berjalan di <code>{apiBase()}</code>.</>
+            ) : (
+              <>Isi <code>NEXT_PUBLIC_API_URL</code> di project frontend Vercel, lalu Redeploy.</>
+            )}
           </div>
-          <div className="stat-sub">
-            {rate === null ? "—" : rate > 0.1 ? "Air naik" : rate < -0.1 ? "Air turun" : "Stabil"}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Pengiriman data real-time</div>
-          <div className="stat-value" style={{ color: online ? "var(--normal)" : "var(--awas)" }}>
-            {online ? "Online" : "Offline"}
-          </div>
-          <div className="stat-sub">
-            {d.deviceId || "—"}{latest ? ` · data terakhir ${fmtAgo(latest.ts, now)}` : ""}
-            {latest?.rssi != null ? ` · WiFi ${latest.rssi} dBm` : ""}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Data historis tersimpan</div>
-          <div className="stat-value">{totalStored.toLocaleString("id-ID")}<small>pembacaan</small></div>
-          <div className="stat-sub">
-            24 jam: min {fmtNum(stats?.min_level)} · maks {fmtNum(stats?.max_level)} cm ·{" "}
-            <a className="link" href={api.exportUrl(24, d.deviceId || undefined)}>Unduh CSV</a>
-          </div>
-        </div>
-      </section>
+        )}
 
-      <AiPanel valid={valid} latest={latest} settings={d.settings} anomalies24h={stats?.anomalies ?? 0} />
+        {tab === "dashboard" && <DashboardView d={d} now={now} onOpenHistory={() => setTab("riwayat")} />}
+        {tab === "riwayat" && <HistoryView d={d} />}
+        {tab === "pengaturan" && <SettingsView d={d} now={now} />}
 
-      <LevelChart readings={d.readings} settings={d.settings} rangeMin={d.rangeMin} setRangeMin={d.setRangeMin} />
-
-      <AlertsPanel alerts={d.alerts} onAckAll={d.ackAll} telegram={!!d.status?.telegram} browserOn={notifOn} />
-
-      <SettingsPanel settings={d.settings} onSave={d.saveSettings} />
-
-      <footer className="foot">Flood Early Warning System · IoT Cerdas</footer>
+        <footer className="foot">Flood Early Warning System · ESP32 + HC-SR04 · IoT Cerdas</footer>
+      </main>
 
       <div className="toasts">
         {toasts.map((t) => (
-          <div key={t.id} className="toast"
-               style={{ ["--c" as string]: alertColor(t) }}>
+          <div key={t.id} className="toast" style={{ ["--c" as string]: alertColor(t) }}>
             <b>{t.type === "STATUS" ? t.status : t.type === "ANOMALY" ? "ANOMALI" : "OFFLINE"}</b>
             {t.message}
           </div>
         ))}
       </div>
-    </main>
+    </div>
   );
 }

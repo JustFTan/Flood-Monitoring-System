@@ -1,39 +1,31 @@
 import { alertColor, type Alert } from "@/lib/types";
 import { fmtDateTime } from "@/lib/format";
 
-export default function AlertsPanel({
-  alerts, onAckAll, telegram, browserOn,
-}: { alerts: Alert[]; onAckAll: () => void; telegram: boolean; browserOn: boolean }) {
-  const unread = alerts.filter((a) => !a.acknowledged).length;
-  const shown = alerts.slice(0, 8);
+const TYPE_LABEL = { STATUS: "Status", ANOMALY: "Anomali", OFFLINE: "Offline" } as const;
+
+/** Daftar notifikasi. Dipakai ringkas di Dashboard (limit) dan lengkap di Riwayat. */
+export default function AlertList({
+  alerts, limit, onAck,
+}: { alerts: Alert[]; limit?: number; onAck?: (id: number) => void }) {
+  const shown = limit ? alerts.slice(0, limit) : alerts;
+  if (shown.length === 0) return <div className="empty small">Belum ada notifikasi.</div>;
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Notifikasi otomatis{unread > 0 ? ` (${unread} baru)` : ""}</h2>
-        {unread > 0 && <button className="link" onClick={onAckAll}>Tandai sudah dibaca</button>}
-      </div>
-      <p className="hint" style={{ margin: "-4px 0 12px" }}>
-        Dikirim saat status berubah, sensor anomali, atau perangkat offline · Kanal: dashboard
-        {browserOn ? " · browser + suara" : ""}{telegram ? " · Telegram" : ""}
-      </p>
-      {shown.length === 0 ? (
-        <div className="empty" style={{ padding: "12px 0" }}>Belum ada notifikasi.</div>
-      ) : (
-        <ul className="alerts">
-          {shown.map((a) => {
-            return (
-              <li key={a.id} className={a.acknowledged ? "read" : ""} style={{ ["--c" as string]: alertColor(a) }}>
-                <span className="tag" />
-                <div>
-                  <div className="msg">{a.message}</div>
-                  <div className="time">{fmtDateTime(a.ts)} · {a.device_id}</div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <ul className="alerts">
+      {shown.map((a) => (
+        <li key={a.id} className={a.acknowledged ? "read" : ""} style={{ ["--c" as string]: alertColor(a) }}>
+          <span className="tag" />
+          <div className="alert-body">
+            <div className="msg">{a.message}</div>
+            <div className="time">
+              {TYPE_LABEL[a.type]} · {fmtDateTime(a.ts)} · {a.device_id}
+            </div>
+          </div>
+          {onAck && !a.acknowledged && (
+            <button className="btn small" onClick={() => onAck(a.id)}>Dibaca</button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

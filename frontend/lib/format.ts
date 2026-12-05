@@ -27,3 +27,10 @@ export function fmtEta(min: number | null | undefined) {
   const h = Math.floor(min / 60);
   return `${h} jam ${Math.round(min - h * 60)} mnt`;
 }
+
+export const fmtDateShort = (ts: number) =>
+  new Date(ts).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Label sumbu waktu grafik sesuai panjang rentang. */
+export const fmtAxis = (ts: number, rangeMin: number) =>
+  rangeMin <= 15 ? fmtTime(ts) : rangeMin <= 1440 ? fmtTime(ts).slice(0, 5) : fmtDateShort(ts);
