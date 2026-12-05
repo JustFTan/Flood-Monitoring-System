@@ -40,6 +40,10 @@ export default function LevelChart({
   const xDomain = [start, showPred ? now + (now - start) / 3 : now];
   const xTicks = Array.from({ length: 5 }, (_, i) => xDomain[0] + ((xDomain[1] - xDomain[0]) * i) / 4);
   const hasAnom = readings.some((r) => r.anomaly);
+  const lastValid = [...readings].reverse().find((r) => !r.anomaly);
+  const predNote = lastValid?.pred_15_cm != null
+    ? ` (+15 mnt: ${fmtNum(lastValid.pred_15_cm)} cm · +30 mnt: ${fmtNum(lastValid.pred_30_cm)} cm)`
+    : "";
 
   const lines = settings
     ? [
@@ -101,7 +105,9 @@ export default function LevelChart({
       </div>
       <div className="legend">
         <span><i style={{ background: "#2563eb" }} />Ketinggian air</span>
-        {showPred && <span><i style={{ background: "#9333ea" }} />Prediksi AI</span>}
+        {showPred && (
+          <span><i style={{ background: "#9333ea" }} />Prediksi AI{predNote}</span>
+        )}
         {hasAnom && <span><b className="x">✕</b>Anomali (diabaikan)</span>}
       </div>
     </>

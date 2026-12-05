@@ -109,7 +109,7 @@ export default function Page() {
             )}
             <button className={`btn ${notifOn ? "active" : ""}`} onClick={toggleNotif}
                     title="Suara + notifikasi browser">
-              {notifOn ? "🔔 Notifikasi aktif" : "🔕 Notifikasi mati"}
+              {notifOn ? "🔔" : "🔕"}<span className="btn-text">{notifOn ? "Notifikasi aktif" : "Notifikasi mati"}</span>
             </button>
             <span className={`conn ${d.connected ? "on" : ""}`}>
               <span className="dot" />{d.connected ? "Live" : "Terputus"}
