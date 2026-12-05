@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+venv/
+*.db
+*.db-wal
+*.db-shm
+backend/.env
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/.env.local
+
+# Vercel
+.vercel/
