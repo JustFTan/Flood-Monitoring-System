@@ -3,7 +3,7 @@
  * Firmware ESP32 + Sensor Ultrasonik HC-SR04
  *
  * Alur:
- *   1. Ukur jarak sensor -> permukaan air (median 7 sampel, kompensasi suhu).
+ *   1. Ukur jarak sensor -> permukaan air (median 5 sampel, kompensasi suhu).
  *   2. Kirim ke backend FastAPI (Vercel, HTTPS) via POST (JSON) setiap SEND_INTERVAL_MS.
  *   3. Terima status risiko dari server dan tampilkan di Serial Monitor.
  *   4. Jika server/WiFi tidak tersedia -> klasifikasi lokal dengan ambang terakhir
@@ -34,7 +34,7 @@ const char* SERVER_URL  = "https://NAMA-BACKEND.vercel.app/api/readings";
 const char* DEVICE_ID   = "esp32-01";
 const char* API_KEY     = "";            // isi jika backend memakai DEVICE_API_KEY
 
-const unsigned long SEND_INTERVAL_MS = 5000;  // interval pengukuran & pengiriman (HTTPS butuh waktu handshake)
+const unsigned long SEND_INTERVAL_MS = 2000;  // interval pengukuran & pengiriman (koneksi HTTPS dipakai ulang -> cepat)
 const float AIR_TEMP_C = 28.0;                // suhu udara rata-rata (kompensasi kecepatan suara)
 
 // ========================== PIN ============================
@@ -71,13 +71,13 @@ float readOnce() {
 
 // Median dari N sampel valid -> tahan terhadap pantulan palsu/riak air.
 float readDistanceCm() {
-  const int N = 7;
+  const int N = 5;
   float s[N];
   int n = 0;
   for (int i = 0; i < N; i++) {
     float d = readOnce();
     if (d >= 2.0 && d <= 400.0) s[n++] = d;
-    delay(60);  // HC-SR04 butuh jeda >= 60 ms antar pengukuran
+    delay(50);  // jeda antar ping agar gema sebelumnya hilang
   }
   if (n == 0) return 0;  // semua timeout -> server akan menandai anomali
   // insertion sort
@@ -169,13 +169,21 @@ bool sendReading(float distance) {
   if (WiFi.status() != WL_CONNECTED) return false;
 
   // HTTPS tanpa verifikasi sertifikat (cukup untuk prototipe; data tetap terenkripsi).
+  // Client & HTTPClient statis + setReuse(true): koneksi TLS tetap terbuka (keep-alive),
+  // jadi handshake HTTPS (1-2 detik) hanya terjadi sekali -> data sampai jauh lebih cepat.
   static WiFiClientSecure secureClient;
   static WiFiClient plainClient;
-  secureClient.setInsecure();
+  static HTTPClient http;
+  static bool inited = false;
   bool https = strncmp(SERVER_URL, "https", 5) == 0;
+  if (!inited) {
+    secureClient.setInsecure();
+    http.setReuse(true);
+    http.setTimeout(8000);       // beri waktu untuk cold start serverless
+    http.setConnectTimeout(5000);
+    inited = true;
+  }
 
-  HTTPClient http;
-  http.setTimeout(10000);  // beri waktu untuk cold start serverless
   if (https) http.begin(secureClient, SERVER_URL);
   else       http.begin(plainClient, SERVER_URL);
   http.addHeader("Content-Type", "application/json");
@@ -190,6 +198,7 @@ bool sendReading(float distance) {
   if (code != 200) {
     Serial.printf("[HTTP] Gagal (%d): %s\n", code, http.errorToString(code).c_str());
     http.end();
+    if (code < 0) { secureClient.stop(); plainClient.stop(); }  // koneksi rusak -> buka baru berikutnya
     return false;
   }
   String body = http.getString();

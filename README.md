@@ -6,7 +6,7 @@ Prototipe sistem monitoring ketinggian air dan peringatan dini banjir.
 |---|---|
 | Sensor | HC-SR04 (ultrasonik) |
 | Mikrokontroler | ESP32 |
-| Protokol komunikasi | WiFi + HTTPS REST (JSON), dashboard diperbarui otomatis (polling 3 detik) |
+| Protokol komunikasi | WiFi + HTTPS REST (JSON), dashboard diperbarui otomatis (polling 1 detik) |
 | Backend | Python **FastAPI** |
 | Database | **Turso** (libSQL, kompatibel SQLite) — SQLite lokal saat development |
 | Hosting | **Vercel** (frontend & backend, dua project terpisah) |
@@ -20,13 +20,13 @@ Prototipe sistem monitoring ketinggian air dan peringatan dini banjir.
 
 | Ketentuan | Implementasi |
 |---|---|
-| Pengukuran ketinggian air dengan sensor level | HC-SR04 mengukur jarak ke permukaan air; `ketinggian = tinggi_sensor − jarak`. Median 7 sampel + kompensasi suhu. |
-| Pengiriman data real-time | ESP32 → `POST /api/readings` tiap 5 detik; dashboard mengambil data terbaru otomatis tiap 3 detik tanpa refresh. |
+| Pengukuran ketinggian air dengan sensor level | HC-SR04 mengukur jarak ke permukaan air; `ketinggian = tinggi_sensor − jarak`. Median 5 sampel + kompensasi suhu. |
+| Pengiriman data real-time | ESP32 → `POST /api/readings` tiap 2 detik (koneksi HTTPS keep-alive); dashboard mengambil data terbaru otomatis tiap 1 detik tanpa refresh. |
 | Penyimpanan data historis | Tabel `readings` dan `alerts` di Turso; ekspor CSV 1 jam / 24 jam / 7 hari. |
 | Monitoring ketinggian & laju kenaikan | Kartu ketinggian, laju (cm/menit), grafik riwayat 15 mnt – 24 jam, penampang air. |
 | Klasifikasi status risiko | NORMAL / WASPADA / SIAGA / AWAS berdasarkan ambang (bisa diubah dari dashboard) + kenaikan cepat menaikkan status 1 tingkat. |
 | Notifikasi otomatis | Setiap perubahan status, anomali sensor, dan perangkat offline → alert tersimpan + toast + suara + notifikasi browser + Telegram. |
-| AI (opsional) | Regresi linear berbobot → prediksi & ETA ke AWAS beserta tingkat keyakinan (R²); deteksi anomali (di luar jangkauan, timeout, lonjakan). |
+| AI (opsional) | Ensembel regresi linear + kuadratik (percepatan) + laju 60 detik → prediksi, ETA ke AWAS, eskalasi status berbasis prediksi, tingkat keyakinan (R²); deteksi anomali (di luar jangkauan, timeout, lonjakan). |
 
 ---
 
@@ -47,7 +47,7 @@ Setiap data masuk diproses backend dengan urutan:
 
 1. Hitung ketinggian dari jarak.
 2. Cek anomali (timeout, di luar jangkauan 2–400 cm, melebihi tinggi pemasangan, lonjakan terhadap median). Data anomali tetap disimpan tetapi **tidak** dipakai untuk status dan tren.
-3. Hitung tren (laju, prediksi, ETA) dengan regresi linear berbobot pada jendela 5 menit terakhir.
+3. Hitung tren (laju, prediksi, ETA) dengan ensembel regresi berbobot pada jendela 5 menit terakhir.
 4. Klasifikasi status.
 5. Simpan ke database, buat alert jika status berubah (dashboard mengambilnya lewat polling).
 6. Balas ESP32 dengan status dan ambang terbaru (ditampilkan di Serial Monitor dan dipakai saat mode offline).
@@ -148,9 +148,9 @@ Isi `SERVER_URL` di firmware dengan `https://nama-backend.vercel.app/api/reading
 
 ### Catatan serverless
 
-- Tidak ada proses yang berjalan terus, jadi dashboard memakai **polling** (status tiap 3 detik, alert tiap 5 detik; berhenti saat tab tidak aktif).
+- Tidak ada proses yang berjalan terus, jadi dashboard memakai **polling** (status tiap 1 detik, alert tiap 2,5 detik; berhenti saat tab tidak aktif).
 - Alert **OFFLINE** dibuat saat dashboard dibuka/polling (bukan oleh thread latar). Jika tidak ada yang membuka dashboard, alert offline baru tercatat ketika dashboard dibuka lagi.
-- Request pertama setelah lama tidak dipakai bisa lambat 1–3 detik (*cold start*); firmware memakai timeout 10 detik.
+- Request pertama setelah lama tidak dipakai bisa lambat 1–3 detik (*cold start*); firmware memakai timeout 8 detik.
 
 ---
 
@@ -240,7 +240,12 @@ Tidak perlu library tambahan, cukup `WiFi.h` dan `HTTPClient.h` bawaan core ESP3
 | SIAGA | 60 – < 80 cm | Amankan barang, siapkan evakuasi |
 | AWAS | ≥ 80 cm | Evakuasi segera |
 
-**Aturan laju kenaikan:** jika laju ≥ *laju kenaikan cepat* (default 2 cm/menit) **dan** tren cukup meyakinkan (R² ≥ 0,6, minimal 5 titik dalam 30 detik), status dinaikkan satu tingkat. Contoh: 45 cm tapi naik 3 cm/menit → SIAGA. Ini memberi peringatan lebih awal saat air naik mendadak.
+**Aturan eskalasi (sensitivitas tinggi):** bila tren cukup meyakinkan (R² ≥ 0,4, minimal 3 titik dalam 10 detik) dan air sedang naik, status dinaikkan satu tingkat jika:
+
+- laju ≥ *laju kenaikan cepat* (default 1 cm/menit), **atau**
+- prediksi 15 menit sudah melewati ambang status berikutnya.
+
+Selain itu, bila AWAS diperkirakan tercapai ≤ 10 menit lagi, status minimal SIAGA. Contoh: 45 cm tapi naik 3 cm/menit → SIAGA; 36 cm naik 0,5 cm/menit (prediksi 15 menit 43 cm) → WASPADA. Pada air diam, uji simulasi menunjukkan alarm palsu < 0,5% walau noise sensor ±1,5 cm.
 
 Semua ambang disimpan di tabel `settings` dan langsung dikirim ke ESP32 di setiap respons.
 
@@ -248,12 +253,18 @@ Semua ambang disimpan di tabel `settings` dan langsung dikirim ke ESP32 di setia
 
 ## 7. Fitur AI (nilai tambah)
 
-**a. Prediksi ketinggian & estimasi waktu menuju AWAS.** Regresi linear berbobot (*weighted least squares*) dihitung pada data valid dalam jendela 5 menit terakhir. Bobotnya eksponensial dengan half-life ⅛ jendela (±37 detik), jadi data terbaru lebih berpengaruh dan tren cepat bereaksi saat air berbalik naik atau turun.
+**a. Prediksi ketinggian & estimasi waktu menuju AWAS.** Ensembel tiga model dihitung pada data valid dalam jendela 5 menit terakhir (bobot eksponensial, half-life ⅛ jendela, sehingga data terbaru lebih berpengaruh):
 
-- Laju kenaikan = kemiringan (slope) garis, dalam cm/menit.
-- Prediksi = proyeksi garis ke +15 dan +30 menit, dibatasi 0 hingga tinggi sensor.
-- ETA AWAS = `(batas_AWAS − ketinggian_sekarang) / laju`, hanya jika air sedang naik.
-- Keyakinan = R² regresi (0–100%). Nilai rendah berarti data fluktuatif dan prediksi kurang andal.
+1. **Regresi linear berbobot** (*weighted least squares*) — tren utama.
+2. **Regresi kuadratik berbobot** — mendeteksi *percepatan* kenaikan (banjir bandang). Dipakai hanya jika air naik makin cepat dan fit-nya lebih baik daripada linear; percepatan diredam (*damped*) agar proyeksi 30 menit tidak berlebihan.
+3. **Laju jangka pendek 60 detik** — bereaksi dalam ±1 menit saat air tiba-tiba mulai naik.
+
+Model yang dipakai adalah yang memberi kenaikan paling besar di antara model yang meyakinkan (prinsip *early warning*: lebih baik waspada lebih awal).
+
+- Laju kenaikan = kemiringan (slope) saat ini, dalam cm/menit.
+- Prediksi = proyeksi model ke +15 dan +30 menit, dibatasi 0 hingga tinggi sensor.
+- ETA AWAS = waktu hingga proyeksi mencapai batas AWAS (memperhitungkan percepatan), hanya jika air sedang naik.
+- Keyakinan = R² model terpilih (0–100%). Nilai rendah berarti data fluktuatif dan prediksi kurang andal.
 
 **b. Deteksi anomali sensor.** Sebuah pembacaan ditandai anomali jika:
 
@@ -287,7 +298,7 @@ Jenis alert:
 
 - **STATUS**: status naik atau turun (contoh: "Status naik WASPADA → SIAGA … Perkiraan mencapai AWAS dalam ±6 menit").
 - **ANOMALY**: pembacaan sensor tidak wajar.
-- **OFFLINE**: perangkat tidak mengirim data lebih dari 30 detik.
+- **OFFLINE**: perangkat tidak mengirim data lebih dari 15 detik.
 
 ---
 

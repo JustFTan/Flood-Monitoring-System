@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Alert, Reading, Settings, StatusResponse } from "./types";
 
-const POLL_STATUS_MS = 3000;
-const POLL_ALERTS_MS = 5000;
+const POLL_STATUS_MS = 1000;
+const POLL_ALERTS_MS = 2500;
 
 export function useFloodData(onAlert?: (a: Alert) => void) {
   const [deviceId, setDeviceId] = useState<string>("");
@@ -29,7 +29,10 @@ export function useFloodData(onAlert?: (a: Alert) => void) {
 
   // Backend di Vercel bersifat serverless (tanpa koneksi permanen), jadi data diambil
   // dengan polling: status & pembacaan terbaru tiap POLL_STATUS_MS, alert tiap POLL_ALERTS_MS.
+  const statusBusyRef = useRef(false); // cegah request menumpuk saat jaringan lambat
   const refreshStatus = useCallback(async () => {
+    if (statusBusyRef.current) return;
+    statusBusyRef.current = true;
     try {
       const s = await api.status(deviceRef.current || undefined);
       setStatus(s);
@@ -57,6 +60,8 @@ export function useFloodData(onAlert?: (a: Alert) => void) {
     } catch (e) {
       setConnected(false);
       setError(`Tidak dapat terhubung ke backend (${(e as Error).message})`);
+    } finally {
+      statusBusyRef.current = false;
     }
   }, []);
 

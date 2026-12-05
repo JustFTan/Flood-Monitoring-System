@@ -36,10 +36,10 @@ DEFAULT_SETTINGS = {
     "waspada_cm": 40.0,
     "siaga_cm": 60.0,
     "awas_cm": 80.0,
-    "rate_threshold_cm_min": 2.0,
+    "rate_threshold_cm_min": 1.0,
     "rate_window_min": 5.0,
     "anomaly_jump_cm": 25.0,
-    "offline_after_s": 30.0,
+    "offline_after_s": 15.0,
 }
 
 SCHEMA = [

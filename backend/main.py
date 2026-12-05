@@ -71,7 +71,7 @@ def process_reading(device_id: str, distance_cm: float, rssi: Optional[int]):
         reasons = [note]
     else:
         trend = analytics.compute_trend(history, ts, level, settings)
-        status, reasons = analytics.classify(level, trend["rate_cm_min"], settings, trend["confidence"])
+        status, reasons = analytics.classify(level, trend, settings)
         rec = {
             "device_id": device_id, "ts": ts, "distance_cm": distance_cm, "level_cm": round(level, 2),
             "rate_cm_min": trend["rate_cm_min"], "status": status,
@@ -97,7 +97,7 @@ def process_reading(device_id: str, distance_cm: float, rssi: Optional[int]):
         if up:
             msg = f"Status naik {prev_status} → {rec['status']}. {', '.join(reasons)}."
             eta = rec["eta_awas_min"]
-            if eta is not None and eta > 0:
+            if eta is not None and eta > 0 and not any("AWAS diperkirakan" in r for r in reasons):
                 msg += (f" Perkiraan mencapai AWAS dalam ±{eta:.0f} menit." if eta >= 1
                         else " Diperkirakan mencapai AWAS kurang dari 1 menit lagi!")
         else:
